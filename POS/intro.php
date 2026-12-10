@@ -149,7 +149,7 @@ if (Auth::isLoggedIn()) {
                 renderer: 'svg',
                 loop: false,
                 autoplay: true,
-                path: 'assets/kandykids_animation.json',
+                path: 'assets/CurtissPOS_animation.json',
                 rendererSettings: {
                     preserveAspectRatio: 'xMidYMid meet',
                     progressiveLoad: true
