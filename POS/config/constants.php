@@ -19,7 +19,7 @@ if ($isProductionVPS) {
     define('DB_PORT', '3306');
     define('DB_NAME', 'curtiss_pos_demo');
     define('DB_USER', 'curtiss_demo');
-    define('DB_PASS', ''); // Set live demo DB password on VPS
+    define('DB_PASS', 'Susara@200611003614');
 } else {
     // Local XAMPP Environment Credentials
     define('DB_HOST', 'localhost');
