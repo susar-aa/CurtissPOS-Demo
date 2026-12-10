@@ -1,0 +1,11 @@
+# Exclude KandyKids production SQL dump
+kandy_kids.sql
+
+# Logs & runtime cache
+*.log
+storage/logs/
+POS/logs/
+POS/storage/logs/
+POS/storage/cache/
+.DS_Store
+Thumbs.db
