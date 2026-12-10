@@ -1,0 +1,560 @@
+<?php
+/**
+ * Curtiss POS - Navigation Shell PHP Fragment
+ *
+ * Outputs the CURTISS_NAV JavaScript configuration object.
+ * This is the permission-aware bridge between PHP auth and JS nav.
+ *
+ * Include in layout.php BEFORE nav.js is loaded.
+ * All permission checks use the existing Auth:: system.
+ * Special User masking is preserved throughout.
+ */
+
+// Ensure Auth and all constants are loaded (already included via config.php in layout chain)
+require_once __DIR__ . '/../core/OnlineContext.php';
+$navUser = Auth::user();
+$navScriptFull = basename($_SERVER['SCRIPT_NAME']);
+$navScript = preg_replace('/\.php$/i', '', $navScriptFull);
+$navBranchId = (int)($navUser['active_branch_id'] ?? 0);
+$navIsSpecial = ($navUser['role_code'] ?? '') === ROLE_SPECIAL_USER;
+
+if (!function_exists('navIcon')) {
+    function navIcon(string $path, string $extra = ''): string {
+        return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' . $path . '</svg>';
+    }
+}
+
+// ─── Business Day Status ──────────────────────────────────────────────────────
+$bizDay = null;
+if (Auth::hasPermission('view_cash_drawer') || Auth::hasPermission('start_business_day')) {
+    try {
+        $db_   = Database::getInstance();
+        $pdo_  = $db_->getConnection();
+        $stmt_ = $pdo_->prepare(
+            "SELECT (status = 'open') AS is_open, business_date, opened_at
+             FROM business_days
+             WHERE branch_id = :bid ORDER BY id DESC LIMIT 1"
+        );
+        $stmt_->execute([':bid' => $navBranchId]);
+        $bizDay = $stmt_->fetch(PDO::FETCH_ASSOC) ?: null;
+    } catch (Throwable $e) {
+        // Non-fatal
+    }
+}
+
+// ─── Build Quick Actions (permission-aware, clean URLs) ────────────────────────
+$quickActions = [];
+
+if (Auth::hasPermission('pos.access')) {
+    $quickActions[] = ['label' => 'New Sale', 'url' => 'pos',
+        'icon' => navIcon('<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h12M6 12h8"/>')];
+}
+if (!$navIsSpecial && Auth::hasPermission('products.create')) {
+    $quickActions[] = ['label' => 'Add Product', 'url' => 'product_create',
+        'icon' => navIcon('<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/>')];
+}
+if (!$navIsSpecial && Auth::hasPermission('customers.manage')) {
+    $quickActions[] = ['label' => 'New Customer', 'url' => 'customer_create',
+        'icon' => navIcon('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>')];
+}
+if (!$navIsSpecial && Auth::hasPermission('po.create')) {
+    $quickActions[] = ['label' => 'Create PO', 'url' => 'po_create',
+        'icon' => navIcon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>')];
+}
+if (!$navIsSpecial && Auth::hasPermission('grn.create')) {
+    $quickActions[] = ['label' => 'Create GRN', 'url' => 'grn_create',
+        'icon' => navIcon('<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>')];
+}
+if (!$navIsSpecial && Auth::hasPermission('customers.pay')) {
+    $quickActions[] = ['label' => 'Collection', 'url' => 'customer_payments',
+        'icon' => navIcon('<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>')];
+}
+
+$quickActions = array_slice($quickActions, 0, 6);
+
+// ─── Build Categories & Modules (Clean URLs & Permission Enforced) ────────────
+$categories = [];
+
+// ── 0. HOME
+$homeModules = [];
+if (Auth::hasPermission('dashboard.view')) {
+    $homeModules[] = ['label' => 'Dashboard', 'url' => 'dashboard', 'scripts' => ['dashboard', 'dashboard.php', 'index', 'index.php'], 'desc' => 'Business overview',
+        'icon' => navIcon('<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>')];
+}
+if (count($homeModules) > 0) {
+    $categories[] = [
+        'label'   => 'Home',
+        'icon'    => navIcon('<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>'),
+        'modules' => $homeModules,
+    ];
+}
+
+// ── 1. SALES & POS
+$salesModules = [];
+if (Auth::hasPermission('pos.access')) {
+    $salesModules[] = ['label' => 'POS Terminal', 'url' => 'pos', 'scripts' => ['pos', 'pos.php'], 'desc' => 'Billing & checkout',
+        'icon' => navIcon('<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h12M6 12h8M6 16h4"/>')];
+    $salesModules[] = ['label' => 'Sales History', 'url' => 'sales_history', 'scripts' => ['sales_history', 'sales_history.php', 'sales', 'sales.php'], 'desc' => 'Invoice & receipt logs',
+        'icon' => navIcon('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>')];
+}
+if (!$navIsSpecial && (Auth::hasPermission('discounts.view') || Auth::hasPermission('discounts.manage') || Auth::hasPermission('sales.discount'))) {
+    $salesModules[] = ['label' => 'Discounts & Promotions', 'url' => 'discounts', 'scripts' => ['discounts', 'discounts.php'], 'desc' => 'Rules & campaigns',
+        'icon' => navIcon('<line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>')];
+}
+if (!$navIsSpecial && (Auth::hasPermission('returns.view') || Auth::hasPermission('returns.create'))) {
+    $salesModules[] = ['label' => 'Sales Returns', 'url' => 'returns', 'scripts' => ['returns', 'returns.php'], 'desc' => 'Returns & exchanges',
+        'icon' => navIcon('<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>')];
+}
+if (!$navIsSpecial && (Auth::hasPermission('view_cash_drawer') || Auth::hasPermission('start_business_day') || Auth::hasPermission('close_business_day'))) {
+    $salesModules[] = ['label' => 'Cash Drawer', 'url' => 'cash_drawer', 'scripts' => ['cash_drawer', 'cash_drawer.php'], 'desc' => 'Business day & cash',
+        'icon' => navIcon('<rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M12 12h.01"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>')];
+}
+if (count($salesModules) > 0) {
+    $categories[] = ['label' => 'Sales', 'icon' => navIcon('<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>'), 'modules' => $salesModules];
+}
+
+// ── 2. CUSTOMERS
+$custModules = [];
+if (Auth::hasPermission('customers.view')) {
+    $custModules[] = ['label' => 'Customers & Credit', 'url' => 'customers', 'scripts' => ['customers', 'customers.php', 'customer_create', 'customer_create.php', 'customer_edit', 'customer_edit.php', 'customer_profile', 'customer_profile.php'], 'desc' => 'Customer master',
+        'icon' => navIcon('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>')];
+}
+if (Auth::hasPermission('customers.pay')) {
+    $custModules[] = ['label' => 'Collections', 'url' => 'customer_payments', 'scripts' => ['customer_payments', 'customer_payments.php'], 'desc' => 'Credit payments',
+        'icon' => navIcon('<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>')];
+}
+if (Auth::hasPermission('vouchers.view')) {
+    $custModules[] = ['label' => 'Gift Vouchers', 'url' => 'vouchers', 'scripts' => ['vouchers', 'vouchers.php'], 'desc' => 'Voucher management',
+        'icon' => navIcon('<path d="M20 12V8H4v4a2 2 0 1 0 0 4v4h16v-4a2 2 0 1 0 0-4z"/><path d="M12 12v.01"/>')];
+}
+if (count($custModules) > 0) {
+    $categories[] = ['label' => 'Customers', 'icon' => navIcon('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>'), 'modules' => $custModules];
+}
+
+// ── 3. INVENTORY & STOCK
+$invModules = [];
+if (Auth::hasPermission('inventory.view') || Auth::hasPermission('products.view')) {
+    $invModules[] = ['label' => 'Inventory', 'url' => 'inventory', 'scripts' => ['inventory', 'inventory.php', 'products', 'products.php', 'product_create', 'product_create.php', 'product_edit', 'product_edit.php', 'product_import', 'product_import.php'], 'desc' => 'Products & stock levels',
+        'icon' => navIcon('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/>')];
+}
+if (Auth::hasPermission('brands.view') || Auth::hasPermission('brands.manage')) {
+    $invModules[] = ['label' => 'Brands', 'url' => 'brands', 'scripts' => ['brands', 'brands.php'], 'desc' => 'Brand management',
+        'icon' => navIcon('<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>')];
+}
+if (Auth::hasPermission('categories.view') || Auth::hasPermission('categories.manage')) {
+    $invModules[] = ['label' => 'Categories', 'url' => 'categories', 'scripts' => ['categories', 'categories.php'], 'desc' => 'Product categories',
+        'icon' => navIcon('<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>')];
+}
+if (Auth::hasPermission('inventory.lots')) {
+    $invModules[] = ['label' => 'Price & Cost Lots', 'url' => 'inventory_lots', 'scripts' => ['inventory_lots', 'inventory_lots.php'], 'desc' => 'Lot costing',
+        'icon' => navIcon('<rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>')];
+}
+if (Auth::hasPermission('inventory.view') || Auth::hasPermission('products.view')) {
+    $invModules[] = ['label' => 'Barcode Labels', 'url' => 'barcode_labels', 'scripts' => ['barcode_labels', 'barcode_labels.php'], 'desc' => 'TSC thermal printing',
+        'icon' => navIcon('<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9v6M9 9v6M13 9v6M16 9v6M18 9v6"/>')];
+}
+if (Auth::hasPermission('view_stock_ledger')) {
+    $invModules[] = ['label' => 'Stock Ledger', 'url' => 'inventory_ledger', 'scripts' => ['inventory_ledger', 'inventory_ledger.php'], 'desc' => 'Movement history',
+        'icon' => navIcon('<line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/>')];
+}
+if (Auth::hasPermission('view_stock_transfers') || Auth::hasPermission('create_stock_transfer') || Auth::hasPermission('receive_stock_transfer')) {
+    $invModules[] = ['label' => 'Stock Transfers', 'url' => 'stock_transfers', 'scripts' => ['stock_transfers', 'stock_transfers.php'], 'desc' => 'Branch-to-branch',
+        'icon' => navIcon('<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>')];
+}
+if (Auth::hasPermission('manage_stock_adjustments') || Auth::hasPermission('inventory.manage')) {
+    $invModules[] = ['label' => 'Stock Adjustments', 'url' => 'stock_adjustments', 'scripts' => ['stock_adjustments', 'stock_adjustments.php'], 'desc' => 'Manual corrections',
+        'icon' => navIcon('<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>')];
+}
+if (Auth::hasPermission('stock_issues.view') || Auth::hasRole(ROLE_SUPER_ADMIN, ROLE_ADMIN, ROLE_MANAGER)) {
+    $invModules[] = ['label' => 'Stock Usage & Issues', 'url' => 'stock_issues', 'scripts' => ['stock_issues', 'stock_issues.php', 'stock_issue_voucher.php'], 'desc' => 'Internal usage & issues',
+        'icon' => navIcon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>')];
+}
+if (Auth::hasPermission('manage_damaged_stock')) {
+    $invModules[] = ['label' => 'Damaged & Wastage', 'url' => 'damaged_stock', 'scripts' => ['damaged_stock', 'damaged_stock.php'], 'desc' => 'Loss recording',
+        'icon' => navIcon('<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>')];
+}
+if (Auth::hasPermission('manage_stock_audits')) {
+    $invModules[] = ['label' => 'Physical Audit', 'url' => 'stock_audits', 'scripts' => ['stock_audits', 'stock_audits.php'], 'desc' => 'Stock count',
+        'icon' => navIcon('<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>')];
+}
+if (count($invModules) > 0) {
+    $categories[] = ['label' => 'Inventory', 'icon' => navIcon('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>'), 'modules' => $invModules];
+}
+
+// ── 5. PURCHASING & SUPPLIERS
+$purchModules = [];
+if (Auth::hasPermission('po.view')) {
+    $purchModules[] = ['label' => 'Purchase Orders', 'url' => 'purchase_orders', 'scripts' => ['purchase_orders', 'purchase_orders.php', 'po_create', 'po_create.php'], 'desc' => 'PO management',
+        'icon' => navIcon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>')];
+}
+if (Auth::hasPermission('grn.view')) {
+    $purchModules[] = ['label' => 'Goods Received (GRN)', 'url' => 'grns', 'scripts' => ['grns', 'grns.php', 'grn_create', 'grn_create.php'], 'desc' => 'Stock receiving',
+        'icon' => navIcon('<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>')];
+}
+if (Auth::hasPermission('suppliers.view') || Auth::hasPermission('suppliers.manage')) {
+    $purchModules[] = ['label' => 'Suppliers', 'url' => 'suppliers', 'scripts' => ['suppliers', 'suppliers.php'], 'desc' => 'Supplier master',
+        'icon' => navIcon('<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 8"/>')];
+}
+if (Auth::hasPermission('view_supplier_returns') || Auth::hasPermission('create_supplier_return')) {
+    $purchModules[] = ['label' => 'Supplier Returns', 'url' => 'supplier_returns', 'scripts' => ['supplier_returns', 'supplier_returns.php'], 'desc' => 'Return to supplier',
+        'icon' => navIcon('<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>')];
+}
+if (count($purchModules) > 0) {
+    $categories[] = ['label' => 'Purchasing', 'icon' => navIcon('<path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/>'), 'modules' => $purchModules];
+}
+
+// ── 6. ACCOUNTING & FINANCE
+if (!$navIsSpecial && (Auth::hasPermission('accounting.view') || Auth::hasPermission('view_petty_cash') || Auth::hasPermission('view_bank_accounts') || Auth::hasPermission('expenses.view'))) {
+    $finModules = [];
+    if (Auth::hasPermission('expenses.view')) {
+        $finModules[] = ['label' => 'Expenses', 'url' => 'expenses', 'scripts' => ['expenses', 'expenses.php'], 'desc' => 'Operating expenses & bills',
+            'icon' => navIcon('<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>')];
+    }
+    if (Auth::hasPermission('view_cheques')) {
+        $finModules[] = ['label' => 'Cheque Management', 'url' => 'cheque_management', 'scripts' => ['cheque_management', 'cheque_management.php'], 'desc' => 'Cheque lifecycle',
+            'icon' => navIcon('<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12h.01"/><path d="M17 9v6"/>')];
+    }
+    if (Auth::hasPermission('view_bank_accounts')) {
+        $finModules[] = ['label' => 'Bank Accounts', 'url' => 'bank_accounts', 'scripts' => ['bank_accounts', 'bank_accounts.php'], 'desc' => 'Deposits & balances',
+            'icon' => navIcon('<path d="M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3"/>')];
+        $finModules[] = ['label' => 'Card Machines', 'url' => 'card_machines', 'scripts' => ['card_machines', 'card_machines.php'], 'desc' => 'POS Card terminals & fee accounting',
+            'icon' => navIcon('<rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>')];
+    }
+    if (Auth::hasPermission('manage_bank_reconciliation')) {
+        $finModules[] = ['label' => 'Bank Reconciliation', 'url' => 'bank_reconciliation', 'scripts' => ['bank_reconciliation', 'bank_reconciliation.php'], 'desc' => 'Reconcile accounts',
+            'icon' => navIcon('<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>')];
+    }
+    if (Auth::hasPermission('view_petty_cash')) {
+        $finModules[] = ['label' => 'Petty Cash', 'url' => 'petty_cash', 'scripts' => ['petty_cash', 'petty_cash.php'], 'desc' => 'Expenses & cash',
+            'icon' => navIcon('<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>')];
+    }
+    if (Auth::hasPermission('accounting.view')) {
+        $finModules[] = ['label' => 'Journal Entries', 'url' => 'journal_entries', 'scripts' => ['journal_entries', 'journal_entries.php', 'accounting', 'accounting.php'], 'desc' => 'Journal entry ledger',
+            'icon' => navIcon('<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>')];
+        $finModules[] = ['label' => 'Chart of Accounts', 'url' => 'chart_of_accounts', 'scripts' => ['chart_of_accounts', 'chart_of_accounts.php'], 'desc' => 'Accounts structure',
+            'icon' => navIcon('<path d="M4 6h16M4 10h16M4 14h16M4 18h16"/>')];
+        $finModules[] = ['label' => 'General Ledger', 'url' => 'general_ledger', 'scripts' => ['general_ledger', 'general_ledger.php'], 'desc' => 'Account ledgers',
+            'icon' => navIcon('<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>')];
+    }
+    if (Auth::hasPermission('view_reports')) {
+        $finModules[] = ['label' => 'Reports & Financials', 'url' => 'reports', 'scripts' => ['reports', 'reports.php'], 'desc' => 'Financial reports',
+            'icon' => navIcon('<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>')];
+    }
+    if (count($finModules) > 0) {
+        $categories[] = ['label' => 'Finance', 'icon' => navIcon('<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'), 'modules' => $finModules];
+    }
+}
+// ── 6.5. HR & PAYROLL
+if (!$navIsSpecial && (Auth::hasPermission('employees.view') || Auth::hasPermission('payroll.view') || Auth::hasPermission('attendance.view'))) {
+    $hrModules = [];
+    if (Auth::hasPermission('attendance.view') || Auth::hasRole(ROLE_SUPER_ADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_ACCOUNTANT)) {
+        $hrModules[] = ['label' => 'Attendance Management', 'url' => 'attendance', 'scripts' => ['attendance', 'attendance.php'], 'desc' => 'Daily Attendance & Leaves',
+            'icon' => navIcon('<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 16l2 2 4-4"/>')];
+    }
+    if (Auth::hasPermission('employees.view')) {
+        $hrModules[] = ['label' => 'Employee Directory', 'url' => 'employees', 'scripts' => ['employees', 'employees.php'], 'desc' => 'Staff & Sales Reps',
+            'icon' => navIcon('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>')];
+    }
+    if (Auth::hasPermission('payroll.view')) {
+        $hrModules[] = ['label' => 'Payroll Management', 'url' => 'payroll', 'scripts' => ['payroll', 'payroll.php'], 'desc' => 'Salary & EPF/ETF',
+            'icon' => navIcon('<rect x="2" y="4" width="20" height="16" rx="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/>')];
+        $hrModules[] = ['label' => 'Salary Advances', 'url' => 'salary_advances', 'scripts' => ['salary_advances', 'salary_advances.php'], 'desc' => 'Disbursements & Ledger',
+            'icon' => navIcon('<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>')];
+    }
+    if (count($hrModules) > 0) {
+        $categories[] = ['label' => 'HR & Payroll', 'icon' => navIcon('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>'), 'modules' => $hrModules];
+    }
+}
+
+// ── 7. ADMINISTRATION
+$adminModules = [];
+if (Auth::hasPermission('branches.view') || Auth::hasPermission('branches.manage')) {
+    $adminModules[] = ['label' => 'Branch Management', 'url' => 'branches', 'scripts' => ['branches', 'branches.php'], 'desc' => 'Branch setup',
+        'icon' => navIcon('<path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-3"/>')];
+}
+if (Auth::hasPermission('users.view') || Auth::hasPermission('users.manage')) {
+    $adminModules[] = ['label' => 'User Accounts', 'url' => 'users', 'scripts' => ['users', 'users.php'], 'desc' => 'User management',
+        'icon' => navIcon('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>')];
+}
+if (Auth::hasPermission('roles.view') || Auth::hasPermission('roles.manage')) {
+    $adminModules[] = ['label' => 'Roles & Permissions', 'url' => 'roles', 'scripts' => ['roles', 'roles.php'], 'desc' => 'Role matrix & access control',
+        'icon' => navIcon('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="11" r="3"/>')];
+}
+if (Auth::hasPermission('audit.view')) {
+    $adminModules[] = ['label' => 'Audit Logs', 'url' => 'audit_logs', 'scripts' => ['audit_logs', 'audit_logs.php'], 'desc' => 'Security & compliance log',
+        'icon' => navIcon('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>')];
+}
+if (Auth::hasPermission('settings.view') || Auth::hasPermission('settings.manage')) {
+    $adminModules[] = ['label' => 'System Settings', 'url' => 'settings', 'scripts' => ['settings', 'settings.php'], 'desc' => 'Configuration',
+        'icon' => navIcon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0 .33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>')];
+}
+if (count($adminModules) > 0) {
+    $categories[] = ['label' => 'Administration', 'icon' => navIcon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33"/>'), 'modules' => $adminModules];
+}
+
+// ── 7. ONLINE STORE (Stage 01-02 Foundation)
+if (!$navIsSpecial && OnlineContext::canAccess()) {
+    $onlineModules = [];
+    $onlineModules[] = [
+        'label'   => 'Online Overview',
+        'url'     => 'online_dashboard',
+        'scripts' => ['online_dashboard', 'online_dashboard.php'],
+        'desc'    => 'Digital commerce & transfer hub',
+        'icon'    => navIcon('<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>'),
+    ];
+    $onlineModules[] = [
+        'label'   => 'Catalog & Variants',
+        'url'     => 'online_products',
+        'scripts' => ['online_products', 'online_products.php'],
+        'desc'    => 'Online products & SKU attributes',
+        'icon'    => navIcon('<path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/>'),
+    ];
+    $onlineModules[] = [
+        'label'   => 'Stock Transfers',
+        'url'     => 'online_transfers',
+        'scripts' => ['online_transfers', 'online_transfers.php'],
+        'desc'    => 'Physical-to-online dispatch & receive',
+        'icon'    => navIcon('<polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path>'),
+    ];
+    $onlineModules[] = [
+        'label'   => 'Orders & Fulfillment',
+        'url'     => 'online_orders',
+        'scripts' => ['online_orders', 'online_orders.php'],
+        'desc'    => 'Hold reservations & payment verification',
+        'icon'    => navIcon('<circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>'),
+    ];
+    $onlineModules[] = [
+        'label'   => 'Delivery & Logistics',
+        'url'     => 'online_delivery',
+        'scripts' => ['online_delivery', 'online_delivery.php'],
+        'desc'    => 'Courier dispatch & COD collection',
+        'icon'    => navIcon('<rect x="1" y="3" width="15" height="13"></rect><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon><circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle>'),
+    ];
+    $onlineModules[] = [
+        'label'   => 'Online Finance',
+        'url'     => 'online_accounting',
+        'scripts' => ['online_accounting', 'online_accounting.php'],
+        'desc'    => 'Isolated COA & gateway settlements',
+        'icon'    => navIcon('<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'),
+    ];
+    $onlineModules[] = [
+        'label'   => 'Storefront CMS',
+        'url'     => 'online_website',
+        'scripts' => ['online_website', 'online_website.php'],
+        'desc'    => 'Banners, SEO & homepage collections',
+        'icon'    => navIcon('<circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>'),
+    ];
+    $onlineModules[] = [
+        'label'   => 'Store Settings',
+        'url'     => 'online_settings',
+        'scripts' => ['online_settings', 'online_settings.php'],
+        'desc'    => 'Policies, shipping rates & domain',
+        'icon'    => navIcon('<circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0 .33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>'),
+    ];
+    $categories[] = [
+        'label'   => 'Online Store',
+        'icon'    => navIcon('<path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/>'),
+        'modules' => $onlineModules,
+    ];
+}
+
+// ─── Current page label mapping ────────────────────────────────────────────────
+$pageLabelMap = [
+    'online_dashboard'      => 'Online Overview',
+    'online_dashboard.php'  => 'Online Overview',
+    'online_products'       => 'Online Catalog',
+    'online_products.php'   => 'Online Catalog',
+    'online_transfers'      => 'Stock Transfers',
+    'online_transfers.php'  => 'Stock Transfers',
+    'online_orders'         => 'Online Orders',
+    'online_orders.php'     => 'Online Orders',
+    'online_delivery'       => 'Online Delivery',
+    'online_delivery.php'   => 'Online Delivery',
+    'online_accounting'     => 'Online Finance',
+    'online_accounting.php' => 'Online Finance',
+    'online_website'        => 'Storefront CMS',
+    'online_website.php'    => 'Storefront CMS',
+    'online_settings'       => 'Store Settings',
+    'online_settings.php'   => 'Store Settings',
+    'dashboard'             => 'Dashboard',
+    'dashboard.php'         => 'Dashboard',
+    'audit_logs'            => 'Audit Logs',
+    'audit_logs.php'        => 'Audit Logs',
+    'pos'                   => 'POS Terminal',
+    'pos.php'               => 'POS Terminal',
+    'cash_drawer'           => 'Cash Drawer',
+    'cash_drawer.php'       => 'Cash Drawer',
+    'returns'               => 'Sales Returns',
+    'returns.php'           => 'Sales Returns',
+    'customers'             => 'Customers',
+    'customers.php'         => 'Customers',
+    'customer_payments'     => 'Collections',
+    'customer_payments.php' => 'Collections',
+    'vouchers'              => 'Gift Vouchers',
+    'vouchers.php'          => 'Gift Vouchers',
+    'purchase_orders'       => 'Purchase Orders',
+    'purchase_orders.php'   => 'Purchase Orders',
+    'grns'                  => 'GRN',
+    'grns.php'              => 'GRN',
+    'supplier_payments'     => 'Supplier Payments',
+    'supplier_payments.php' => 'Supplier Payments',
+    'supplier_returns'      => 'Supplier Returns',
+    'supplier_returns.php'  => 'Supplier Returns',
+    'supplier_credits'      => 'Supplier Credits',
+    'supplier_credits.php'  => 'Supplier Credits',
+    'inventory'             => 'Inventory',
+    'inventory.php'         => 'Inventory',
+    'inventory_lots'        => 'Price & Cost Lots',
+    'inventory_lots.php'    => 'Price & Cost Lots',
+    'inventory_ledger'      => 'Stock Ledger',
+    'inventory_ledger.php'  => 'Stock Ledger',
+    'stock_transfers'       => 'Stock Transfers',
+    'stock_transfers.php'   => 'Stock Transfers',
+    'stock_adjustments'     => 'Stock Adjustments',
+    'stock_adjustments.php' => 'Stock Adjustments',
+    'damaged_stock'         => 'Damaged Stock',
+    'damaged_stock.php'     => 'Damaged Stock',
+    'stock_audits'          => 'Physical Audit',
+    'stock_audits.php'      => 'Physical Audit',
+    'products'              => 'Inventory',
+    'products.php'          => 'Inventory',
+    'brands'                => 'Brands',
+    'brands.php'            => 'Brands',
+    'categories'            => 'Categories',
+    'categories.php'        => 'Categories',
+    'suppliers'             => 'Suppliers',
+    'suppliers.php'         => 'Suppliers',
+    'cheque_management'     => 'Cheque Management',
+    'cheque_management.php' => 'Cheque Management',
+    'bank_accounts'         => 'Bank Accounts',
+    'bank_accounts.php'     => 'Bank Accounts',
+    'card_machines'         => 'Card Machine Management',
+    'card_machines.php'     => 'Card Machine Management',
+    'bank_reconciliation'   => 'Bank Reconciliation',
+    'bank_reconciliation.php' => 'Bank Reconciliation',
+    'petty_cash'            => 'Petty Cash',
+    'petty_cash.php'        => 'Petty Cash',
+    'expenses'              => 'Expense Management',
+    'expenses.php'          => 'Expense Management',
+    'journal_entries'       => 'Journal Entries',
+    'journal_entries.php'   => 'Journal Entries',
+    'chart_of_accounts'     => 'Chart of Accounts',
+    'chart_of_accounts.php' => 'Chart of Accounts',
+    'general_ledger'        => 'General Ledger',
+    'general_ledger.php'    => 'General Ledger',
+    'accounting'            => 'Journal Entries',
+    'accounting.php'        => 'Journal Entries',
+    'reports'               => 'Reports',
+    'reports.php'           => 'Reports',
+    'branches'              => 'Branch Management',
+    'branches.php'          => 'Branch Management',
+    'users'                 => 'User Accounts',
+    'users.php'             => 'User Accounts',
+    'roles'                 => 'Roles & Permissions',
+    'roles.php'             => 'Roles & Permissions',
+    'settings'              => 'System Settings',
+    'settings.php'          => 'System Settings',
+    'attendance'            => 'Employee Attendance Management',
+    'attendance.php'        => 'Employee Attendance Management',
+    'employees'             => 'Employee Directory',
+    'employees.php'         => 'Employee Directory',
+    'payroll'               => 'Payroll Management',
+    'payroll.php'           => 'Payroll Management',
+    'salary_advances'       => 'Salary Advances',
+    'salary_advances.php'   => 'Salary Advances',
+    'discounts'             => 'Discounts & Promotions',
+    'discounts.php'         => 'Discounts & Promotions',
+];
+
+// ─── Contextual search mapping ────────────────────────────────────────────────
+$contextualSearch = null;
+$contextMap = [
+    'inventory'             => ['placeholder' => 'Search products or barcode...', 'targetSelector' => '#searchInput, #productSearch, input[name="search"]'],
+    'inventory.php'         => ['placeholder' => 'Search products or barcode...', 'targetSelector' => '#searchInput, #productSearch, input[name="search"]'],
+    'products'              => ['placeholder' => 'Search products...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'products.php'          => ['placeholder' => 'Search products...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'customers'             => ['placeholder' => 'Search customers...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'customers.php'         => ['placeholder' => 'Search customers...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'suppliers'             => ['placeholder' => 'Search suppliers...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'suppliers.php'         => ['placeholder' => 'Search suppliers...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'purchase_orders'       => ['placeholder' => 'Search POs...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'purchase_orders.php'   => ['placeholder' => 'Search POs...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'grns'                  => ['placeholder' => 'Search GRNs...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'grns.php'              => ['placeholder' => 'Search GRNs...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'returns'               => ['placeholder' => 'Search returns...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'returns.php'           => ['placeholder' => 'Search returns...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'reports'               => ['placeholder' => 'Search reports...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'reports.php'           => ['placeholder' => 'Search reports...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'cheque_management'     => ['placeholder' => 'Search cheques...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'cheque_management.php' => ['placeholder' => 'Search cheques...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'bank_accounts'         => ['placeholder' => 'Search accounts...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'bank_accounts.php'     => ['placeholder' => 'Search accounts...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'card_machines'         => ['placeholder' => 'Search card machines...', 'targetSelector' => '#cardMachineSearchInput, input[name="search"]'],
+    'card_machines.php'     => ['placeholder' => 'Search card machines...', 'targetSelector' => '#cardMachineSearchInput, input[name="search"]'],
+    'expenses'              => ['placeholder' => 'Search expenses...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'expenses.php'          => ['placeholder' => 'Search expenses...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'journal_entries'       => ['placeholder' => 'Search JE # or description...', 'targetSelector' => '#searchInput, #filterJournalSearch'],
+    'journal_entries.php'   => ['placeholder' => 'Search JE # or description...', 'targetSelector' => '#searchInput, #filterJournalSearch'],
+    'chart_of_accounts'     => ['placeholder' => 'Search code or account name...', 'targetSelector' => '#searchInput, #filterCoaSearch'],
+    'chart_of_accounts.php' => ['placeholder' => 'Search code or account name...', 'targetSelector' => '#searchInput, #filterCoaSearch'],
+    'general_ledger'        => ['placeholder' => 'Filter ledger entries...', 'targetSelector' => '#searchInput, #filterGlSearch'],
+    'general_ledger.php'    => ['placeholder' => 'Filter ledger entries...', 'targetSelector' => '#searchInput, #filterGlSearch'],
+    'attendance'            => ['placeholder' => 'Search staff, code, role, status...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'attendance.php'        => ['placeholder' => 'Search staff, code, role, status...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'employees'             => ['placeholder' => 'Search employees...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'employees.php'         => ['placeholder' => 'Search employees...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'payroll'               => ['placeholder' => 'Search payroll...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'payroll.php'           => ['placeholder' => 'Search payroll...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'salary_advances'       => ['placeholder' => 'Search advances...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'salary_advances.php'   => ['placeholder' => 'Search advances...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'discounts'             => ['placeholder' => 'Search promotions...', 'targetSelector' => '#searchInput, input[name="search"]'],
+    'discounts.php'         => ['placeholder' => 'Search promotions...', 'targetSelector' => '#searchInput, input[name="search"]'],
+];
+if (isset($contextMap[$navScript])) {
+    $contextualSearch = $contextMap[$navScript];
+}
+
+// ─── Active branch name ────────────────────────────────────────────────────────
+$navBranchName = '';
+foreach (($_SESSION['user_branches'] ?? []) as $branch) {
+    if ((int)$branch['id'] === $navBranchId) {
+        $navBranchName = $branch['name'] ?? '';
+        break;
+    }
+}
+
+// ─── CSRF token for JS ────────────────────────────────────────────────────────
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
+// ─── Output JS config block ───────────────────────────────────────────────────
+$navUserData = [
+    'id'                 => (int)$navUser['id'],
+    'username'           => $navUser['username'] ?? '',
+    'full_name'          => $navUser['full_name'] ?? $navUser['username'] ?? 'User',
+    'role'               => $navUser['role_code'] ?? '',
+    'role_name'          => $navUser['role_name'] ?? ucfirst($navUser['role_code'] ?? 'User'),
+    'active_branch_id'   => $navBranchId,
+    'active_branch_name' => $navBranchName,
+];
+
+?>
+<meta name="csrf-token" content="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
+<script>
+window.CURTISS_NAV = <?= json_encode([
+    'categories'      => $categories,
+    'currentScript'   => $navScript,
+    'currentPageLabel'=> $pageLabelMap[$navScript] ?? null,
+    'currentPageIcon' => '',
+    'user'            => $navUserData,
+    'hasDashboard'    => Auth::hasPermission('dashboard.view'),
+    'hasPOS'          => Auth::hasPermission('pos.access'),
+    'hasOnlineStore'  => OnlineContext::canAccess(),
+    'defaultRedirect' => Auth::getDefaultRedirectUrl(),
+    'bizDay'          => $bizDay,
+    'quickActions'    => $quickActions,
+    'contextualSearch'=> $contextualSearch,
+    'isSpecialUser'   => $navIsSpecial,
+], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;
+</script>
