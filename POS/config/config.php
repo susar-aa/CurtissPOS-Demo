@@ -11,18 +11,37 @@ date_default_timezone_set('Asia/Colombo');
 
 // Secure Session Initialization
 if (session_status() === PHP_SESSION_NONE) {
-    ini_set('session.use_only_cookies', 1);
-    ini_set('session.use_strict_mode', 1);
-    
+    $isHttps = (
+        (!empty($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) !== 'off') ||
+        (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') ||
+        (($_SERVER['SERVER_PORT'] ?? '') == 443)
+    );
+
+    ini_set('session.use_only_cookies', '1');
+    ini_set('session.use_strict_mode', '1');
+    ini_set('session.cookie_secure', $isHttps ? '1' : '0');
+
+    // Ensure session save path is writable (fallback to POS/storage/sessions)
+    $currentSavePath = session_save_path();
+    if (empty($currentSavePath) || !is_dir($currentSavePath) || !is_writable($currentSavePath)) {
+        $fallbackSessDir = APP_ROOT . '/storage/sessions';
+        if (!is_dir($fallbackSessDir)) {
+            @mkdir($fallbackSessDir, 0775, true);
+        }
+        if (is_dir($fallbackSessDir) && is_writable($fallbackSessDir)) {
+            session_save_path($fallbackSessDir);
+        }
+    }
+
     session_set_cookie_params([
         'lifetime' => 0,
         'path' => '/',
         'domain' => '',
-        'secure' => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on',
+        'secure' => $isHttps,
         'httponly' => true,
         'samesite' => 'Lax'
     ]);
-    
+
     session_name(SESSION_NAME);
     session_start();
 }

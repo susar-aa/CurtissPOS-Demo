@@ -82,10 +82,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
 
                     if ($isAjax) {
+                        session_write_close();
                         header('Content-Type: application/json');
                         echo json_encode(['success' => true, 'redirect' => $redirect]);
                         exit();
                     }
+                    session_write_close();
                     header('Location: ' . $redirect);
                     exit();
                 } else {
@@ -115,10 +117,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
 
                     if ($isAjax) {
+                        session_write_close();
                         header('Content-Type: application/json');
                         echo json_encode(['success' => true, 'redirect' => $redirect]);
                         exit();
                     }
+                    session_write_close();
                     header('Location: ' . $redirect);
                     exit();
                 } else {
