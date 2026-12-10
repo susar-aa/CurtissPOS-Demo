@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /storage/
+Disallow: /config/
+Disallow: /includes/
+
+Sitemap: https://kandykids.lk/sitemap.php

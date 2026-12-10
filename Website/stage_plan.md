@@ -1,0 +1,151 @@
+# Curtiss POS Online Store — Implementation Stage Plan
+
+## Stage Tracking
+
+- [x] **Stage 01: Online Store Foundation & System Isolation** *(Completed: 2026-11-29)*
+  - Created permanent Online Store scope & context (`OnlineContext::ENVIRONMENT_CODE = 'ONLINE'`).
+  - Created foundation schema `online_settings` and seeded 10 operational parameters.
+  - Registered 6 `online_store` permissions in `permissions` and mapped to `role_permissions`.
+  - Granted Super Admin, Admin, and Manager equal full operational access for physical-to-online stock transfers (`online.transfers.manage`).
+  - Added "Online Store" navigation entry to floating bottom dock (`CurtissNav`) and slide-up launcher.
+  - Implemented dedicated Online Store management dashboard shell (`online_dashboard.php`, `views/online/dashboard.php`) and isolated layout (`includes/online_layout.php`) with zero physical branch controls.
+  - Created foundation settings update API (`api/online_settings_update.php`) with CSRF protection and audit logging.
+  - Created automated CLI test suite (`tests/test_stage01_online_foundation.php`) with 31/31 passing assertions.
+
+- [x] **Stage 02: Online Store Management Panel Shell & Sub-Route Foundation** *(Completed: 2026-11-29)*
+  - Built dedicated sub-route navigation structure in `POS/includes/online_layout.php` with active tab detection, stage tags, and real SVG icons.
+  - Updated router `POS/index.php` to resolve both `/online/{module}` clean routes and direct `online_{module}.php` controllers.
+  - Created shell controllers and views for upcoming modules:
+    - `online_products.php` & `views/online/products.php` (Catalog & Variants — Stage 03)
+    - `online_transfers.php` & `views/online/transfers.php` (Multi-Branch Stock Transfers — Stage 04)
+    - `online_orders.php` & `views/online/orders.php` (Orders & Fulfillment — Stage 07)
+    - `online_delivery.php` & `views/online/delivery.php` (Delivery & Logistics — Stage 08)
+    - `online_accounting.php` & `views/online/accounting.php` (Online Finance — Stage 09)
+    - `online_website.php` & `views/online/website.php` (Storefront CMS — Stage 05)
+    - `online_settings.php` & `views/online/settings.php` (Store Configuration)
+  - Refined dashboard shell in `POS/online_dashboard.php` and `POS/views/online/dashboard.php` to use `View::renderOnline` with sub-route navigation grid.
+  - Registered all sub-modules and clean labels in `POS/includes/nav_shell.php` (`CURTISS_NAV`) and updated `POS/assets/js/nav.js` to highlight the dock item when any online page is active.
+  - Enforced `OnlineContext::requireAccess()` across all sub-routes, rejecting unauthorized users with HTTP 403 and logging `ONLINE_ACCESS_DENIED`.
+  - Created and ran automated CLI test suite (`POS/tests/test_stage02_online_panel_shell.php`) with 42/42 passing assertions.
+
+- [x] **Stage 03: Online Store Catalog Architecture (Categories, Brands & Variant Engine)** *(Completed: 2026-11-29)*
+  - Created isolated catalog tables: `online_categories`, `online_brands`, `online_products`, `online_product_category_mappings`, `online_attributes`, `online_attribute_values`, `online_product_variants`, `online_variant_attribute_values`, and `online_product_images`.
+  - Built two-level category tree (Main Categories and Subcategories) with parent-child relationships and slug uniqueness.
+  - Seeded 6 initial online brands (Kandy Kids, Philips Avent, Chicco, Farlin, Pigeon, Johnson's Baby) and 5 global variation attributes (Color, Size, Age, Weight, Pack Size) with 26 color/size values.
+  - Developed backend service `POS/core/OnlineCatalog.php` and secure AJAX API `POS/api/online_catalog_api.php` with CSRF protection, input sanitization, auto SEO suggestion engine, and comprehensive audit logging.
+  - Implemented dynamic Cartesian Product Variant Combination Engine with deterministic MD5 hashing (`combination_hash`), auto-suggested SKUs, and database-level duplicate combination guards (`uk_prod_combo`).
+  - Delivered modern Curtiss iOS/SF Pro black-and-white management UI (`POS/online_products.php` and `POS/views/online/products.php`) with 4-tab segmented control (Products & Variants, Categories Tree, Brands, Attributes & Values), real-time search & filters, and interactive Variant Combination Matrix Modal.
+  - Verified 100% zero mutation and zero coupling with physical branch stock (`branch_inventory`, `product_lots`, `stock_transfers`).
+  - Created automated CLI test suite (`POS/tests/test_stage03_online_catalog.php`) with 63/63 passing assertions and zero regression on Stages 01 and 02.
+- [x] **Stage 04: Physical-to-Online Multi-Branch Stock Transfer Engine & Online Inventory** *(Completed: 2026-11-30)*
+  - Created isolated online inventory, lot, and transfer database schema: `online_inventory`, `online_stock_lots`, `online_inventory_movements`, `online_stock_transfers`, and `online_stock_transfer_items`.
+  - Built comprehensive backend service `POS/core/OnlineTransfer.php` and AJAX API `POS/api/online_transfers_api.php` with CSRF validation, audit logging, and equal full authority across Super Admin, Admin, and Manager (`online.transfers.manage`), while strictly restricting Cashier, Accountant, and Special User.
+  - Implemented atomic multi-branch stock movement lifecycle:
+    - Creation (`draft`) validates branch lot availability without moving stock.
+    - Approval (`approved`) validates transfer parameters with equal role authorization.
+    - Dispatch (`dispatched`) atomically deducts source branch physical stock (`product_lots` and `branch_inventory`), posts `transfer_out` to physical `stock_ledger`, and increments `online_inventory.in_transit_quantity` (not sellable until confirmed).
+    - Receipt Confirmation (`received` / `partially_received`) credits sellable `online_inventory.quantity`, clears in-transit quantity, creates `online_stock_lots` preserving exact physical source lot cost (`unit_cost`), and auto-returns any rejected quantity back to the source branch lot and inventory with `transfer_in` audit logging.
+    - Cancellation / Reversal (`cancelled`) safely restores dispatched stock back to physical branch lots and inventory.
+  - Delivered modern Curtiss iOS/SF Pro black-and-white management UI (`POS/online_transfers.php` and `POS/views/online/transfers.php`) with 3 segmented control tabs (Transfers Queue, Online Inventory Balances, Online Stock Lots), metrics cards, multi-column search, status filters, and interactive modals for Create Transfer, Confirm Receipt (with line-by-line discrepancy capture), and Cancel/Reject.
+  - Verified 100% safety on physical POS checkout, cash drawers, cashier shifts, and physical branch selectors.
+  - Created and ran automated CLI test suite (`POS/tests/test_stage04_online_transfers.php`) with 68/68 passing assertions and zero regressions across all 199 cumulative assertions (Stages 01–04).
+- [x] **Stage 05: Customer Identity, Phone OTP Authentication & Customer Profiles** *(Completed: 2026-11-30)*
+  - Created and updated database schema: `online_customer_otps` (with IP, verification timestamps, and action tracking), `online_customer_addresses` (customer delivery address book with default tags), `online_customer_sessions` (30-day secure persistent token sessions), and augmented `customers` with `email`, `phone_normalized`, and `online_registered_at`.
+  - Built phone normalization engine (`OnlineCustomerAuth::normalizePhone`) handling Sri Lankan national (`07XXXXXXXX`), international (`+947XXXXXXXX`), raw 9-digit, and delimited formats.
+  - Implemented shared customer identity linking (`OnlineCustomerAuth::findCustomerByPhone` and `verifyOtp`): verifies phone ownership via single-use 6-digit OTPs and directly connects to existing POS `customers` masters without creating duplicate records.
+  - Enforced abuse protection & security: 5-minute expiry, 60-second cooldown, max 3 OTP requests / 15 min per phone, max 10 requests / 15 min per IP, max 5 failed attempts before code invalidation, and non-disclosure of customer existence prior to verification.
+  - Implemented configurable SMS/OTP sender abstraction with safe local/dev mock logging (`storage/logs/sms_dev.log`), avoiding hardcoded live provider credentials.
+  - Developed customer profile & address services (`OnlineCustomerProfile`) for profile editing, delivery address CRUD with default address management, and strict financial isolation between Online orders (`online_orders`) and In-Store POS invoices (`sales`).
+  - Integrated online orders tab into the POS administrative customer profile view (`POS/views/customers/customer_profile.php`) allowing store staff to view customer online orders alongside POS sales history.
+  - Built storefront customer portal in `Website/`: Phone OTP sign-in (`Website/login.php`), account management dashboard (`Website/profile.php`), REST APIs (`Website/api/auth.php`, `Website/api/profile.php`), modular components (`Website/includes/header.php`, `Website/includes/footer.php`), and iOS/SF Pro black-and-white UI (`Website/assets/css/customer.css`, `Website/assets/js/customer.js`).
+  - Verified 100% safety on physical POS checkout, cash drawers, cashier shifts, and physical branch selectors.
+  - Created automated CLI test suite (`POS/tests/test_stage05_customer_identity.php`) with 54/54 passing assertions and 253 cumulative passing assertions across all Stages 01–05.
+- [x] **Stage 06: Cart, Checkout, Delivery Calculation, Order Creation & 3-Day Stock Reservation** *(Completed: 2026-11-30)*
+  - Created and updated database schema: `online_cart` (session & customer cart header), `online_cart_items` (cart lines with variant support), and `online_stock_reservations` (active and historical 3-day reservation tracking), plus snapshots in `online_orders` and `online_order_items` (`unit_cost`, `cancellation_reason`, `cancelled_at`, `delivery_rule_applied`).
+  - Built delivery calculation engine (`OnlineOrder::calculateDeliveryFee`) with deterministic rule priority: Promotional Free Delivery -> Free Threshold (LKR 10,000) -> Standard Flat Fee (LKR 450.00), persisting delivery snapshots into orders.
+  - Implemented cart management service (`OnlineOrder`) with atomic online stock availability checks (`available = quantity - reserved_quantity`), preventing concurrent overselling.
+  - Developed atomic order placement engine (`OnlineOrder::createOrder`) executing within InnoDB transactions with row-level locks (`FOR UPDATE`), immediately locking items under a 3-day stock reservation window (`reserved_until = NOW() + INTERVAL 3 DAY`), creating status history, and generating unique `ORD-ONL-YYYYMMDD-XXXX` references.
+  - Built automated reservation expiry and safe release engine (`OnlineOrder::releaseExpiredReservations`) that safely unreserves inventory and cancels unpaid/unconfirmed orders past the 3-day window without altering physical branch stock.
+  - Built pre-dispatch order cancellation engine (`OnlineOrder::cancelOrder`) requiring mandatory reasons, safely releasing reserved inventory, and guarding against cancellation of dispatched/delivered orders.
+  - Delivered storefront shopping cart (`Website/cart.php`), seamless checkout (`Website/checkout.php`), and order confirmation (`Website/order_success.php`) views, plus REST APIs (`Website/api/cart.php`, `Website/api/orders.php`).
+  - Upgraded POS Online Store management panel (`POS/online_orders.php` and `POS/views/online/orders.php`) with live order metrics, status filtering, multi-column search, order detail drawer, pre-dispatch cancellation modal, and on-demand expiry check runner.
+  - Promoted Orders & Payments tab in `POS/includes/online_layout.php` to 'Active'.
+  - Created automated CLI test suite (`POS/tests/test_stage06_orders_and_reservations.php`) with 53/53 passing assertions, reaching 306 cumulative passing assertions across all Stages 01–06.
+- [x] **Stage 07: Payment Foundation: COD, Bank Proof Approvals & Gateway Abstraction** *(Completed: 2026-11-30)*
+  - Created isolated database schema and migrations: `online_payments` (payment attempts, status tracking, gateway references, and idempotency keys) and `online_bank_slips` (customer bank deposit slip upload tracking, audit trails, and mandatory rejection reasons).
+  - Enhanced `online_orders.payment_status` enum with `'awaiting_verification'` and added `bank_slip_path` header column.
+  - Implemented COD fulfillment workflow: auto-approves order to `processing` (fulfillment readiness) while maintaining payment status `pending` until courier delivery and remittance confirmation.
+  - Implemented Bank Transfer proof upload workflow with strict security validation (JPG/PNG/PDF, max 5MB, secure randomized storage in `Website/storage/uploads/bank_slips/`). Enforced fundamental rule: an uploaded slip NEVER counts as cleared payment on its own.
+  - Built administrative bank slip verification engine (`OnlinePayment::approveBankSlip` and `OnlinePayment::rejectBankSlip`):
+    - Admin approval marks payment and order as `paid`, sets order status to `processing`, and prevents duplicate approvals.
+    - Admin rejection requires a mandatory rejection reason, marks payment status as `failed`, and preserves the order and its 3-day reservation so the customer can re-upload before expiry.
+  - Implemented provider-independent payment gateway adapter architecture:
+    - `PaymentGatewayAdapterInterface` contract.
+    - `MockGatewayAdapter` for automated CLI test and local simulation.
+    - `BankCardGatewayAdapter` configurable for future Sampath Bank IPG or Commercial Bank MPGS without hardcoding live credentials.
+    - `KokoPaymentAdapter` for KOKO Buy Now Pay Later (BNPL) 3-installment interest-free checkouts.
+  - Built webhook and server-to-server callback handler (`Website/api/gateway_callback.php`) with robust **idempotency guard**: duplicate or delayed callbacks for already-paid orders are safely acknowledged without double processing or data corruption.
+  - Upgraded storefront and admin interfaces:
+    - `Website/checkout.php`: Added interactive payment selector for COD, Bank Transfer, Card IPG, and KOKO BNPL with installment estimate.
+    - `Website/order_success.php`: Embedded interactive bank deposit slip upload form with live AJAX submission, receipt preview, and status updates.
+    - `Website/profile.php`: Enhanced online order history table with payment status pills and quick link to upload/view deposit proofs.
+    - `POS/online_orders.php` & `POS/views/online/orders.php`: Added Bank Slips Review tab with pending counter badge, thumbnail viewer modal, and one-click Approve / Reject (with mandatory reason) workflow.
+  - Created automated CLI test suite (`POS/tests/test_stage07_online_payments.php`) with 64/64 passing assertions and 370 cumulative passing assertions across all Stages 01–07.
+- [x] **Stage 08: Order Fulfillment, Dispatching, Courier Tracking & Returns/Cancellations** *(Completed: 2026-11-30)*
+  - Created isolated database schema and repeatable migrations: `online_couriers` (multi-carrier directory with tracking URL templates), `online_shipments` (waybill records, tracking numbers, dispatch/delivery timestamps, and COD tracking), `online_order_returns` (return header with condition assessment, refund status, and mandatory return reasons), and `online_order_return_items` (line-by-line returned item condition, restock action, and notes).
+  - Seeded 6 default Sri Lankan courier partners: Domex Express, Koombiyo Delivery, PromptX Courier, Pronto Lanka, Certis Lanka, and In-House Courier Fleet.
+  - Extended enums: `online_orders.order_status` now includes `'returned'` and `online_inventory_movements.movement_type` now includes `'order_returned'`.
+  - Built comprehensive fulfillment engine (`POS/core/OnlineFulfillment.php`):
+    - **Packing Workflow (`packOrder`)**: Transitions orders to `packed` readiness with staff audit logging and timeline tracking.
+    - **Dispatch Workflow (`dispatchOrder`)**: Creates shipment and waybill, generates tracking URL, and **atomically consumes 3-day stock reservations**: decrements `online_inventory.reserved_quantity` and `online_inventory.quantity`, deducts FIFO lots in `online_stock_lots`, and logs movements as `order_dispatched` (strict zero touch to physical branch stock).
+    - **Delivery Confirmation (`deliverOrder`)**: Records recipient POD and timestamps, transitions status to `delivered`, and for COD orders, automatically updates `online_orders.payment_status` to `paid` and `online_shipments.cod_collected_status` to `collected`.
+    - **COD Remittance Workflow (`remitCodPayment`)**: Confirms courier remittance deposit into store bank account with audit logging.
+    - **Controlled Post-Dispatch Returns (`createOrderReturn`)**: Implemented strict stock condition classification:
+      - `reusable`: stock is returned to `online_inventory.quantity`, a restocked lot (`ONL-RET-YYYYMMDD-O...`) is generated, and movement is logged as `order_returned`.
+      - `damaged`: stock is quarantined and written off as loss with zero inventory restock (`online_inventory.quantity` remains unincremented).
+  - Built customer self-service tracking storefront page (`Website/track.php`) with privacy preservation (order number + phone number / last 4 digits validation), public progress stepper, and direct courier portal links.
+  - Integrated public tracking into customer experience: `Website/includes/header.php` Track Order nav link, `Website/order_success.php` Track Order button, and `Website/profile.php` order history tracking action.
+  - Upgraded administrative management panels:
+    - `POS/online_delivery.php` and `POS/views/online/delivery.php`: Real-time dispatch metrics, multi-column search, shipment list, Delivery confirmation modal, and Return processing modal.
+    - `POS/online_orders.php` and `POS/views/online/orders.php`: Pack, Dispatch, Deliver, and Return action buttons, Dispatch Modal with courier select and waybill generator, and full shipment tracking display in order details modal.
+    - `POS/api/online_orders_api.php`: Administrative endpoints for `pack_order`, `dispatch_order`, `deliver_order`, `remit_cod`, `create_return`, `get_couriers`, `get_shipment`, and `get_returns`.
+  - Promoted Delivery & Logistics tab in `POS/includes/online_layout.php` to 'Active'.
+  - Created automated CLI test suite (`POS/tests/test_stage08_fulfillment_and_returns.php`) with 55/55 passing assertions, achieving 425 cumulative passing assertions across all Stages 01–08 with zero regressions.
+- [x] **Stage 09: Online Store Chart of Accounts, Reconciliations & Dedicated Dashboard** *(Completed: 2026-11-30)*
+  - Created dedicated Online Store double-entry accounting schema and repeatable migration (`POS/migrations/create_online_accounting_schema.php`):
+    - `online_coa`: Isolated Chart of Accounts (25 default accounts seeded, including Dedicated Clearing Accounts 1021 Gateway Clearing, 1022 COD Clearing, 1023 KOKO BNPL, 1024 Bank Deposit Clearing, 4010 Merchandise Sales, 4020 Delivery Revenue, 5010 Online COGS, and operating expenses 5110–5160).
+    - `online_bank_accounts`: Dedicated Online Store bank account management (seeded with primary operational commercial bank account).
+    - `online_journal_entries` & `online_journal_lines`: General ledger entries and double-entry lines enforcing `SUM(debit) == SUM(credit)`.
+    - `online_bank_transactions`: Bank ledger movements with transaction types, reconciliation links, and running balances.
+    - `online_bank_reconciliations`: Monthly/periodic bank statement reconciliations with difference calculations and GL balances.
+    - `online_expenses`: Dedicated online operating expense management (packaging, courier fees, gateway commissions, marketing, hosting, admin).
+  - Built comprehensive double-entry accounting engine (`POS/core/OnlineAccounting.php`):
+    - **Balanced Double-Entry Engine (`createJournalEntry`)**: Transaction-safe posting validating debits equal credits with zero unbalance tolerance.
+    - **Controlled Reversal Engine (`reverseJournalEntry`)**: Inverts lines, marks original as reversed, creates offsetting entry, and preserves full historical audit trails (never deletes posted records).
+    - **Business Transaction Automation**:
+      - `postOrderSale`: Automatically posts order sales revenue to 4010, delivery fees to 4020, and holds customer payment in designated clearing account (1021/1022/1023/1024) with duplicate posting prevention.
+      - `postOrderCogs`: Posts COGS expense to 5010 and relieves inventory asset 1200 upon order dispatch.
+      - `postGatewaySettlement`: Clears gateway receivables from 1021/1023 into bank account 1020, recognizing gateway processing commission expenses in 5130.
+      - `postCodRemittance`: Clears courier receivables from 1022 into bank account 1020, accounting for deducted courier freight fees in 5120.
+      - `recordExpense`: Records operating expenses, debits the appropriate expense account (5110–5160), credits bank account 1020 or clearing, and updates bank ledger.
+    - **Financial Reporting Engine**:
+      - `getTrialBalance`: Generates full GL account balance breakdown and verifies grand debit equals grand credit equilibrium.
+      - `getIncomeStatement`: Computes gross sales, delivery revenue, returns, discounts, net revenue, COGS, gross profit, operating expenses, and net operating income (P&L).
+    - **Server-Calculated Executive Dashboard Metrics (`getDashboardMetrics`)**:
+      - Calculates real-time metrics strictly from Online Store tables (order pipeline stepper, sales figures, clearing balances, inventory health, payment methods volume breakdown, and YTD financial summary) with zero touch to physical POS data.
+  - Built administrative backend API (`POS/api/online_accounting_api.php`) with role-based access control, CSRF validation, and audit logging.
+  - Built comprehensive administrative interfaces:
+    - `POS/online_accounting.php` and `POS/views/online/accounting.php`: 6-tab compact UI featuring Clearing Accounts summary ticker, Journal Ledger with multi-column filtering, Bank Statement Reconciliation drawer, Operating Expense logging, Gateway/COD Settlements, and real-time Trial Balance & Income Statement reports.
+    - `POS/online_dashboard.php` and `POS/views/online/dashboard.php`: Integrated live server metrics, Order Pipeline Stepper (Pending Payment, Processing, Packed, Dispatched, Delivered, Slips Review), Financial Snapshot (YTD P&L), Payment Methods breakdown, and promoted sub-routes.
+  - Promoted 'Online Finance' navigation tab in `POS/includes/online_layout.php` to 'Active'.
+  - Created automated CLI test suite (`POS/tests/test_stage09_online_accounting.php`) with 57/57 passing assertions, achieving **482 cumulative passing assertions across all Stages 01–09 with 100% physical POS isolation and zero regressions**.
+- [x] **Stage 10: Public E-Commerce Storefront, CMS/SEO, Verified Reviews & WhatsApp Notification Foundation** *(Completed: 2026-12-10)*
+  - Created Stage 10 migration (`POS/migrations/create_online_cms_reviews_whatsapp_schema.php`): `online_homepage_sections`, `online_banners`, `online_product_reviews`, `online_whatsapp_templates`, `online_whatsapp_logs`, `customers.whatsapp_opt_in`, and SEO/WhatsApp settings in `online_settings`.
+  - Built core services: `POS/core/OnlineStorefront.php`, `POS/core/OnlineReviews.php`, `POS/core/OnlineWhatsApp.php`, plus `OnlineAccounting::postOrderReturn` and lifecycle hooks in `OnlineOrder`, `OnlinePayment`, and `OnlineFulfillment`.
+  - Built public storefront (`Website/index.php`, `Website/shop.php`, `Website/product.php`, `Website/api/reviews.php`, `Website/sitemap.php`, `Website/robots.txt`) and admin CMS/Reviews/WhatsApp UI (`POS/online_website.php`, `POS/views/online/website.php`, `POS/api/online_website_api.php`).
+  - Verified with `POS/tests/test_stage10_storefront_cms_whatsapp.php` (44/44 passed) and cumulative regression suite across Stages 01–10 (exit code 0, zero physical POS mutations).
+- [x] **Stage 11: Final End-to-End Verification, Security Hardening & Production Deployment Readiness** *(Completed: 2026-12-10)*
+  - Hardened IDOR ownership boundaries on `Website/api/orders.php` and `Website/api/payments.php` and secured `Website/storage/uploads/bank_slips/` with `.htaccess` and `index.html`.
+  - Generated consolidated idempotent live deployment SQL (`POS/migrations/live_deploy_online_store_all_stages.sql`), rollback SQL (`POS/migrations/live_rollback_online_store_all_stages.sql`), and production runbook (`POS/migrations/ONLINE_STORE_DEPLOYMENT_RUNBOOK.md`).
+  - Linted 356 PHP files across `POS/` and `Website/` with 0 syntax errors.
+  - Executed `POS/tests/test_stage11_e2e_hardening.php` (34/34 passed) verifying full E2E lifecycle, RBAC boundaries, and zero physical POS mutations.

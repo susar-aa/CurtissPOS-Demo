@@ -1,0 +1,3 @@
+[2026-11-03 22:18:15] [CRITICAL] UserID: Guest/CLI | IP: CLI | Call to undefined method Database::query() | File: C:\xampp\htdocs\CURTISS\Kandy Kids\POS\test_drawer_add_stock.php(21)
+Trace: #0 {main}
+----------------------------------------
