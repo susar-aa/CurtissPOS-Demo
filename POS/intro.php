@@ -66,14 +66,14 @@ if (Auth::isLoggedIn()) {
         }
 
         /* 
-         * Original animation dimensions: 1475x288 (~5.12:1 aspect ratio).
+         * Animation dimensions: 800x600 (4:3 aspect ratio).
          * Responsive scaling for all devices (320px mobile to 4K desktop).
          */
         .intro-container {
             width: 100%;
-            max-width: clamp(280px, 88vw, 920px);
-            aspect-ratio: 1475 / 288;
-            max-height: 40vh;
+            max-width: clamp(260px, 85vw, 520px);
+            aspect-ratio: 4 / 3;
+            max-height: 70vh;
             display: flex;
             align-items: center;
             justify-content: center;

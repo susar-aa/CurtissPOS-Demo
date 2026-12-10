@@ -38,8 +38,9 @@
         }
         .intro-container {
             width: 100%;
-            max-width: clamp(260px, 92vw, 420px);
-            aspect-ratio: 1475 / 288;
+            max-width: clamp(240px, 88vw, 380px);
+            aspect-ratio: 4 / 3;
+            max-height: 65vh;
             display: flex;
             align-items: center;
             justify-content: center;
