@@ -24,7 +24,7 @@ if (empty($path) || $path === 'index.php') {
     if (Auth::isLoggedIn()) {
         header('Location: ' . Auth::getDefaultRedirectUrl());
     } else {
-        header('Location: intro');
+        header('Location: ' . ($posDir !== '' ? $posDir : '') . '/intro');
     }
     exit();
 }
