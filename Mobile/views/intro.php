@@ -38,9 +38,8 @@
         }
         .intro-container {
             width: 100%;
-            max-width: clamp(240px, 88vw, 380px);
-            aspect-ratio: 4 / 3;
-            max-height: 65vh;
+            max-width: clamp(260px, 92vw, 420px);
+            aspect-ratio: 949 / 284;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -112,7 +111,7 @@
                 renderer: 'svg',
                 loop: false,
                 autoplay: true,
-                path: 'assets/CurtissPOS_animation.json',
+                path: 'assets/js/CurtissPOS_animation.json',
                 rendererSettings: {
                     preserveAspectRatio: 'xMidYMid meet',
                     progressiveLoad: true
